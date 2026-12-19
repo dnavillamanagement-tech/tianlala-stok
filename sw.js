@@ -1,7 +1,8 @@
 /* Service worker: menyimpan "cangkang" aplikasi agar halaman tetap terbuka walau sinyal hilang.
  * Strategi: jaringan dulu, cadangan dari simpanan. Jadi pembaruan kode selalu terambil bila ada sinyal.
  * Permintaan ke API Apps Script (beda origin) tidak disentuh sama sekali. */
-const CACHE = 'stok-cangkang-v1';
+const PREFIX = 'stok-cangkang-';
+const CACHE = PREFIX + 'v1:' + self.registration.scope; // per aplikasi, supaya dua outlet di satu akun GitHub Pages tidak saling menghapus
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/config.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -9,7 +10,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIX) && k.endsWith(self.registration.scope) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {

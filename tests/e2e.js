@@ -17,8 +17,8 @@ async function test(name, fn) {
 }
 const near = (a, b, m) => assert.ok(Math.abs(a - b) < 1e-4, (m || '') + ' diharapkan ' + b + ' dapat ' + a);
 
-async function openApp(browser, srv, { width = 390, height = 844 } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 600, hasTouch: width < 600 });
+async function openApp(browser, srv, { width = 390, height = 844, sw = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 600, hasTouch: width < 600, serviceWorkers: sw ? 'allow' : 'block' });
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) errs.push('CONSOLE ' + m.text()); });
@@ -142,7 +142,7 @@ const itemOf = (st, sku) => st.items.find(i => i.sku === sku);
     assert.match(await page.textContent('#banner'), /1 kiriman menunggu sinyal/);
     assert.match(await page.textContent('#conn'), /Offline/);
     assert.equal(srv.env.rows('Pergerakan').filter(r => r[4] === CUP && r[2] === 'PAKAI').length, 0);
-    const queued = await page.evaluate(() => JSON.parse(localStorage.getItem('stok.queue')));
+    const queued = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => /^stok\.[a-z0-9]+\.queue$/.test(k)))));
     assert.equal(queued.length, 1); assert.ok(!JSON.stringify(queued).match(/Rp|harga|code/i));
     await shot(page, '05-offline');
     srv.ctl.offline = false; await page.click('[data-act=flush]');
@@ -223,7 +223,34 @@ const itemOf = (st, sku) => st.items.find(i => i.sku === sku);
       assert.ok(o[0] <= o[1] && o[2] <= o[3], 'overflow di ' + t + ' ' + o.join('/'));
     }
   });
+  await test('dua aplikasi di alamat dasar yang sama (dua outlet) tidak berbagi data HP', async () => {
+    const before = await page.evaluate(() => Object.keys(localStorage).filter(k => /^stok\./.test(k)).sort());
+    assert.ok(before.length > 0 && before.every(k => /^stok\.[a-z0-9]+\./.test(k)), 'kunci tanpa awalan: ' + before.join(','));
+    const p2 = await ctx.newPage();
+    await p2.route('**/js/config.js', route => route.fulfill({ contentType: 'text/javascript', body: 'window.APP_CONFIG = ' + JSON.stringify({ API_URL: srv.apiUrl + '?outlet=lain' }) + ';' }));
+    await p2.goto(srv.url); await p2.waitForSelector('#nav button');
+    assert.equal(await p2.inputValue('#staff'), '', 'nama staf outlet lain terbawa');
+    assert.ok(!(await p2.textContent('#banner')).includes('kiriman'), 'antrean outlet lain terbawa');
+    await p2.selectOption('#staff', 'Ayu');
+    await p2.close();
+    assert.equal(await page.inputValue('#staff'), 'Kepala toko');
+    const after = await page.evaluate(() => Object.keys(localStorage).filter(k => /^stok\./.test(k)).sort());
+    assert.ok(after.length > before.length, 'aplikasi kedua harus memakai kunci sendiri');
+    assert.deepEqual(after.filter(k => before.includes(k)), before);
+  });
   await ctx.close();
+
+  await test('service worker: halaman tetap terbuka tanpa internet dan memakai data terakhir', async () => {
+    const o = await openApp(browser, srv, { sw: true });
+    await o.page.evaluate(() => navigator.serviceWorker.ready);
+    await o.page.waitForFunction(() => caches.keys().then(ks => ks.length > 0 && caches.open(ks[0]).then(c => c.keys()).then(r => r.length >= 8)), null, { timeout: 8000 });
+    await o.ctx.setOffline(true);
+    await o.page.reload(); await o.page.waitForSelector('#nav button', { timeout: 8000 });
+    assert.equal((await o.page.$$('#nav button')).length, 5);
+    assert.ok((await o.page.$$('#screen .row')).length >= 5, 'stok terakhir tampil dari simpanan HP');
+    await o.page.waitForFunction(() => /Offline/.test(document.querySelector('#conn').textContent), null, { timeout: 8000 });
+    await o.ctx.close();
+  });
 
   console.log('Kode tim dan layar desktop');
   const srvKey = await start({ appKey: 'tim-rahasia', latency: 50 });

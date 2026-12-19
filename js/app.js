@@ -5,19 +5,24 @@
   var esc = C.esc, fmtN = C.fmtN, EPS = C.EPS;
   var $ = function (s) { return document.querySelector(s); };
 
+  /* Penyimpanan di HP diberi awalan sesuai API_URL. Semua repositori GitHub Pages satu akun memakai alamat dasar yang sama
+   * (akun.github.io), jadi tanpa awalan ini dua aplikasi (misalnya dua outlet) di satu HP akan saling menimpa pilihan nama,
+   * draf, dan antrean kiriman, bahkan antrean outlet A bisa terkirim ke Sheet outlet B. */
+  function hash36(str) { var h = 5381, i; for (i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  var NSP = 'stok.' + hash36(CFG.API_URL || location.pathname) + '.';
   var LS = {
-    get: function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* mode pribadi atau penuh */ } },
-    del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* abaikan */ } }
+    get: function (k, d) { try { var v = localStorage.getItem(NSP + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(NSP + k, JSON.stringify(v)); } catch (e) { /* mode pribadi atau penuh */ } },
+    del: function (k) { try { localStorage.removeItem(NSP + k); } catch (e) { /* abaikan */ } }
   };
 
   var S = null, savedAt = 0, online = true, loading = true, justTapped = false;
-  var queue = LS.get('stok.queue', []), failed = LS.get('stok.failed', []), waiters = {}, flushing = false;
+  var queue = LS.get('queue', []), failed = LS.get('failed', []), waiters = {}, flushing = false;
   var ui = fresh();
 
   function fresh() {
     return { tab: 'stok', cat: 'Semua', q: '', v: { cart: {}, terima: {}, pakai: {}, count: {} }, so: '', acode: '',
-      opn: { loc: 'dapur', review: false, reasons: {}, sid: '' }, staff: LS.get('stok.staff', ''), sending: false, needKey: false, keyErr: '' };
+      opn: { loc: 'dapur', review: false, reasons: {}, sid: '' }, staff: LS.get('staff', ''), sending: false, needKey: false, keyErr: '' };
   }
 
   var TABS = [
@@ -48,14 +53,14 @@
     }).catch(function (e) { throw e && e.isNet ? e : netErr(); }).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
   }
 
-  function key() { return LS.get('stok.key', ''); }
+  function key() { return LS.get('key', ''); }
 
   function setConn(ok) { online = ok; renderTop(); }
 
   function applyState(st) {
-    S = st; savedAt = Date.now(); LS.set('stok.state', { st: st, at: savedAt });
+    S = st; savedAt = Date.now(); LS.set('state', { st: st, at: savedAt });
     if (ui.so && !C.openSOs(S).some(function (s) { return s.no === ui.so; })) { ui.so = ''; ui.v.terima = {}; }
-    if (ui.staff && S.staff.indexOf(ui.staff) < 0) { ui.staff = ''; LS.del('stok.staff'); }
+    if (ui.staff && S.staff.indexOf(ui.staff) < 0) { ui.staff = ''; LS.del('staff'); }
     loading = false; ui.needKey = false; setConn(true);
   }
 
@@ -64,7 +69,7 @@
     var btn = $('#refresh'); if (btn) btn.classList.add('spin');
     return call('GET', { action: 'state', k: key() }).then(function (res) {
       if (res.ok) { applyState(res.state); }
-      else if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = key() ? 'Kode tim salah.' : ''; LS.del('stok.key'); loading = false; }
+      else if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = key() ? 'Kode tim salah.' : ''; LS.del('key'); loading = false; }
       else { toast(res.msg || 'Gagal memuat data.', true); loading = false; }
     }).catch(function () { loading = false; setConn(false); if (!opts.silent) toast('Tidak ada sambungan. Memakai data terakhir.', true); })
       .then(function () { if (btn) btn.classList.remove('spin'); if (opts.silent && inputFocused()) { syncBar(); renderTop(); return; } render(); });
@@ -74,7 +79,7 @@
 
   /* ------------------------------------------------------------ antrean kiriman */
 
-  function persistQueue() { LS.set('stok.queue', queue); LS.set('stok.failed', failed); }
+  function persistQueue() { LS.set('queue', queue); LS.set('failed', failed); }
 
   function flushQueue() {
     if (flushing || !CFG.API_URL) return Promise.resolve();
@@ -93,7 +98,7 @@
           return step();
         }
         if (res.retry) return null;
-        if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = ''; LS.del('stok.key'); return null; }
+        if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = ''; LS.del('key'); return null; }
         queue.shift();
         if (!waiters[e.sid]) failed.push({ label: e.label, msg: res.msg || 'Ditolak server.', at: Date.now() });
         persistQueue(); done(e, { status: 'rejected', msg: res.msg });
@@ -133,7 +138,7 @@
     return call('POST', payload).then(function (res) {
       setConn(true);
       if (res.ok) { if (res.state) applyState(res.state); return { status: 'ok', msg: res.msg }; }
-      if (res.code === 'KEY') { ui.needKey = true; LS.del('stok.key'); return { status: 'rejected', msg: res.msg }; }
+      if (res.code === 'KEY') { ui.needKey = true; LS.del('key'); return { status: 'rejected', msg: res.msg }; }
       return { status: 'rejected', msg: res.msg };
     }, function () { setConn(false); return { status: 'net' }; });
   }
@@ -162,9 +167,9 @@
   function findSO(no) { return S && S.so.find(function (s) { return s.no === no; }); }
   function soLine(it) { var so = findSO(ui.so); return so && so.lines.find(function (l) { return l.sku === it.sku; }); }
 
-  function saveDraft() { LS.set('stok.draft', { cart: ui.v.cart, terima: ui.v.terima, pakai: ui.v.pakai, so: ui.so }); }
+  function saveDraft() { LS.set('draft', { cart: ui.v.cart, terima: ui.v.terima, pakai: ui.v.pakai, so: ui.so }); }
   function loadDraft() {
-    var d = LS.get('stok.draft', null); if (!d) return;
+    var d = LS.get('draft', null); if (!d) return;
     ui.v.cart = d.cart || {}; ui.v.terima = d.terima || {}; ui.v.pakai = d.pakai || {}; ui.so = d.so || '';
   }
 
@@ -417,7 +422,7 @@
     flush: function () { flushQueue(); },
     dismiss: function (b) { failed.splice(Number(b.dataset.i), 1); persistQueue(); renderBanner(); },
     retry: function () { loading = true; render(); refresh(); },
-    savekey: function () { var v = ($('#teamkey').value || '').trim(); if (!v) return; LS.set('stok.key', v); ui.needKey = false; ui.keyErr = ''; loading = true; render(); refresh().then(flushQueue); }
+    savekey: function () { var v = ($('#teamkey').value || '').trim(); if (!v) return; LS.set('key', v); ui.needKey = false; ui.keyErr = ''; loading = true; render(); refresh().then(flushQueue); }
   };
 
   document.addEventListener('click', function (e) {
@@ -431,7 +436,7 @@
   });
   document.addEventListener('change', function (e) {
     var t = e.target;
-    if (t.id === 'staff') { ui.staff = t.value; LS.set('stok.staff', t.value); return; }
+    if (t.id === 'staff') { ui.staff = t.value; LS.set('staff', t.value); return; }
     var ns = t.dataset.ns, k = t.dataset.key; if (!ns || ns === 'acode') return;
     if (ns === 'reason') { ui.opn.reasons[k] = t.value; renderPhone(); return; }
     var v = C.parseQty(t.value);
@@ -450,7 +455,7 @@
   function boot() {
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { navigator.serviceWorker.register('sw.js').catch(function () { /* tanpa SW aplikasi tetap jalan */ }); }
     loadDraft();
-    var cached = LS.get('stok.state', null);
+    var cached = LS.get('state', null);
     if (cached && cached.st) { S = cached.st; savedAt = cached.at || 0; }
     if (!CFG.API_URL) { render(); return; }
     render();

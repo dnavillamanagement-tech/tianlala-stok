@@ -80,6 +80,25 @@ Perubahan file di GitHub butuh sampai 10 menit untuk sampai ke HP staf (cache Gi
 
 Menu **Stok Tianlala → Cek konsistensi stok** memastikan nilai lapisan FIFO sama dengan jumlah efek di buku besar. Hasilnya harus cocok. Baris "Selisih pengecekan" di `Rekap_Bulanan` juga harus 0.
 
+## Menduplikasi untuk outlet atau merek lain
+
+Kodenya tidak berisi apa pun yang khusus Tianlala. Nama outlet, daftar barang, staf, dan kode semuanya ada di Sheet, jadi satu outlet baru = satu Sheet baru + satu repositori baru.
+
+**Sheet**
+1. Buka Sheet, **File → Buat salinan**. Skrip Apps Script ikut tersalin.
+2. Di salinan: **Ekstensi → Apps Script**, jalankan `onOpen` (beri izin), lalu **Terapkan → Deployment baru → Aplikasi web** (Jalankan sebagai Saya, akses Siapa saja). Catat URL `/exec` yang baru. URL lama tidak berlaku untuk salinan.
+3. Kosongkan data transaksi di salinan: baris 2 ke bawah di `Penerimaan`, `Layer_FIFO`, `Pergerakan`, `Opname`; kolom A sampai F di `SO_Pusat`; kolom C sampai F dan H di `Saldo_Awal`. **Jangan hapus kolom bertanda "(otomatis)"**, itu rumus.
+4. Ganti isi `Master_Bahan` dengan daftar barang merek baru, samakan kolom SKU di `Saldo_Awal` kolom A, lalu isi `Config` (NAMA_OUTLET, KODE_KEPALA, APP_KEY) dan `Staf`.
+
+**Repositori**
+1. Di repositori ini: **Settings → centang "Template repository"**. Fork tidak bisa dipakai karena repositori tujuan berada di akun yang sama.
+2. Tombol hijau **Use this template → Create a new repository** (nama misalnya `mixue-stok`, Public).
+3. Di repositori baru, edit `js/config.js` (isi `API_URL` yang baru), ubah nama di `index.html` (`<title>`), `manifest.webmanifest` (`name`, `short_name`), dan ikon `icon.svg` (warna berbeda agar mudah dibedakan di layar utama HP). Aktifkan Pages seperti biasa.
+
+Dua aplikasi dari akun GitHub yang sama boleh dibuka di satu HP: pilihan nama, draf, dan antrean kiriman disimpan terpisah per `API_URL`, jadi tidak saling menimpa dan data satu outlet tidak mungkin terkirim ke Sheet outlet lain.
+
+Perbaikan kode di satu repositori tidak otomatis sampai ke salinannya. Terapkan di setiap salinan (untuk `Code.gs`, tempel ulang lalu buat versi deployment baru).
+
 ## Aturan yang perlu diingat
 
 - Jangan menghapus atau mengubah baris di `Pergerakan`, `Layer_FIFO`, `Penerimaan`, `Opname`. Koreksi dilakukan lewat opname.
