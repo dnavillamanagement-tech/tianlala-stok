@@ -1,0 +1,12 @@
+{
+  "name": "tianlala-stok",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pencatatan stok harian outlet Tianlala (GitHub Pages + Google Apps Script + Google Sheet)",
+  "scripts": {
+    "test": "node tests/backend.test.js && node tests/core.test.js",
+    "e2e": "node tests/e2e.js",
+    "dev": "node tests/dev-server.js"
+  },
+  "license": "UNLICENSED"
+}
