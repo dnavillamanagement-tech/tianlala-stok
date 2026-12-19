@@ -4,5 +4,5 @@
  * File ini tidak berisi harga atau data bisnis.
  */
 window.APP_CONFIG = {
-  API_URL: ''
+  API_URL: 'https://script.google.com/macros/s/AKfycbzFXkNeGBiKdEBfr_BwjJJbKsnYOM9EDmvG3ruVmK2Rg-MCPnfjoRdkZbOh4jGIn1U2/exec'
 };
