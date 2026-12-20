@@ -14,7 +14,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function listen(server) { return new Promise(res => server.listen(0, '127.0.0.1', () => res(server.address().port))); }
 
 async function start(opts = {}) {
-  const env = createEnv({ items });
+  const env = createEnv({ items: opts.items || items });
   const d = s => new Date(s);
   if (!opts.noSeed) {
     env.addSO([

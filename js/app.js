@@ -137,7 +137,7 @@
     payload.sid = sid; payload.key = key();
     return call('POST', payload).then(function (res) {
       setConn(true);
-      if (res.ok) { if (res.state) applyState(res.state); return { status: 'ok', msg: res.msg }; }
+      if (res.ok) { if (res.state) applyState(res.state); return { status: 'ok', msg: res.msg, id: res.opname || '' }; }
       if (res.code === 'KEY') { ui.needKey = true; LS.del('key'); return { status: 'rejected', msg: res.msg }; }
       return { status: 'rejected', msg: res.msg };
     }, function () { setConn(false); return { status: 'net' }; });
@@ -167,11 +167,23 @@
   function findSO(no) { return S && S.so.find(function (s) { return s.no === no; }); }
   function soLine(it) { var so = findSO(ui.so); return so && so.lines.find(function (l) { return l.sku === it.sku; }); }
 
-  function saveDraft() { LS.set('draft', { cart: ui.v.cart, terima: ui.v.terima, pakai: ui.v.pakai, so: ui.so }); }
+  /* Semua isian (termasuk hitungan opname) disimpan di HP setiap kali berubah. Halaman bisa termuat ulang kapan saja di HP:
+   * tombol kembali, tarik layar ke bawah, atau browser menutup tab saat pindah ke WhatsApp. Tanpa ini hitungan opname hilang. */
+  function saveDraft() {
+    LS.set('draft', { cart: ui.v.cart, terima: ui.v.terima, pakai: ui.v.pakai, so: ui.so, count: ui.v.count,
+      opn: { loc: ui.opn.loc, reasons: ui.opn.reasons, sid: ui.opn.sid, last: ui.opn.last || null }, tab: ui.tab });
+  }
   function loadDraft() {
     var d = LS.get('draft', null); if (!d) return;
-    ui.v.cart = d.cart || {}; ui.v.terima = d.terima || {}; ui.v.pakai = d.pakai || {}; ui.so = d.so || '';
+    ui.v.cart = d.cart || {}; ui.v.terima = d.terima || {}; ui.v.pakai = d.pakai || {}; ui.so = d.so || ''; ui.v.count = d.count || {};
+    if (d.opn) { ui.opn.loc = d.opn.loc === 'gudang' ? 'gudang' : 'dapur'; ui.opn.reasons = d.opn.reasons || {}; ui.opn.sid = d.opn.sid || ''; ui.opn.last = d.opn.last || null; }
+    if (d.tab && TABS.some(function (t) { return t[0] === d.tab; })) ui.tab = d.tab;
   }
+  function countedIn(loc) { return Object.keys(ui.v.count).filter(function (k) { return ui.v.count[k] !== undefined && k.indexOf(loc + ':') === 0; }).length; }
+
+  /* Tombol kembali di HP: dari Tinjau kembali ke layar hitung, dari menu lain kembali ke Stok, baru setelah itu keluar aplikasi. */
+  function hist() { return (history.state && history.state.stok) || null; }
+  function pushH(o) { try { history.pushState({ stok: o }, ''); } catch (e) { /* abaikan */ } }
 
   function needStaff() {
     if (ui.staff) return true;
@@ -223,13 +235,16 @@
   function bar(btns) {
     var s = barState();
     return '<div class="bar"><span class="cnt">' + s.cnt + '</span><span class="acts">' + btns.map(function (b) {
-      return '<button class="btn ' + (b[2] || '') + '" data-act="' + b[0] + '"' + (s.dis[b[0]] ? ' disabled' : '') + '>' + (ui.sending && b[2] === 'pri' ? 'Mengirim\u2026' : b[1]) + '</button>';
+      return '<button class="btn ' + (b[2] || '') + '" data-act="' + b[0] + '" data-label="' + b[1] + '"' + (s.dis[b[0]] ? ' disabled' : '') + '>' + (ui.sending && b[2] === 'pri' ? (ui.busy || 'Mengirim\u2026') : b[1]) + '</button>';
     }).join('') + '</span></div>';
   }
   function syncBar() {
     var b = document.querySelector('.bar'); if (!b) return; var s = barState();
     b.querySelector('.cnt').innerHTML = s.cnt;
-    b.querySelectorAll('[data-act]').forEach(function (x) { x.disabled = !!s.dis[x.dataset.act]; });
+    b.querySelectorAll('[data-act]').forEach(function (x) {
+      x.disabled = !!s.dis[x.dataset.act];
+      if (x.classList.contains('pri') && x.dataset.label) x.textContent = ui.sending ? (ui.busy || 'Mengirim\u2026') : x.dataset.label;
+    });
   }
   function syncRow(ns, k) {
     var row = document.querySelector('[data-row="' + ns + ':' + k + '"]'); if (!row) return;
@@ -286,7 +301,9 @@
       var o = ui.opn; if (o.review) return reviewScreen();
       var g = o.loc === 'gudang';
       return head('Opname Minggu', g ? 'Hitung karton utuh di gudang.' : 'Hitung sisa unit di dapur, termasuk kantong yang masih terbuka (boleh 0,5). Selisih sampai ' + fmtN(S.tolerance) + ' unit per barang dianggap wajar.') +
-        '<div class="chips" style="padding:0 0 8px">' + ['dapur', 'gudang'].map(function (l) { return '<button class="chip" data-act="oloc" data-l="' + l + '" aria-pressed="' + (o.loc === l) + '">' + (l === 'dapur' ? 'Dapur' : 'Gudang') + '</button>'; }).join('') + '</div>' +
+        (o.last ? '<div class="note ok"><b>' + esc(o.last.msg) + '</b> Tersimpan di Sheet pukul ' + clock(o.last.at) + ' (' + esc(o.last.id || '') + ').</div>' : '') +
+        '<div class="chips" style="padding:0 0 8px">' + ['dapur', 'gudang'].map(function (l) { var n = countedIn(l); return '<button class="chip" data-act="oloc" data-l="' + l + '" aria-pressed="' + (o.loc === l) + '">' + (l === 'dapur' ? 'Dapur' : 'Gudang') + (n ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>' +
+        (countedIn(o.loc) ? '<div class="note">Hitungan disimpan di HP ini sampai disetujui, jadi aman bila aplikasi tertutup atau HP dipakai untuk aplikasi lain.</div>' : '') +
         finder() + filtered().map(function (it) { return rowHTML('count', it, g ? 'Hitung dalam CTN' : 'Hitung dalam ' + esc(it.unit), g ? 1 : 0.5, '', o.loc + ':' + it.sku); }).join('') +
         bar([['clearcount', 'Reset'], ['review', 'Tinjau', 'pri']]);
     }
@@ -300,13 +317,20 @@
     });
   }
 
+  function reasonOpts(dapur) {
+    return dapur ? ['Lupa dicatat', 'Salah hitung', 'Salah catat pakai', 'Hilang / tidak diketahui'] : ['Salah catat saat keluar', 'Hilang / tidak diketahui', 'Salah hitung', 'Retur ke pusat'];
+  }
+
   function reviewScreen() {
     var loc = ui.opn.loc, Ls = opnLines(), dapur = loc === 'dapur';
     var miss = Ls.filter(function (l) { return l.kind === 'Selisih' && !ui.opn.reasons[loc + ':' + l.sku]; }).length;
     var n = function (k) { return Ls.filter(function (l) { return l.kind === k; }).length; };
     var unc = S.items.filter(function (it) { return (loc === 'gudang' ? it.g : it.d) > EPS && ui.v.count[loc + ':' + it.sku] === undefined; }).length;
-    var opts = dapur ? ['Lupa dicatat', 'Salah hitung', 'Salah catat pakai', 'Hilang / tidak diketahui'] : ['Salah catat saat keluar', 'Hilang / tidak diketahui', 'Salah hitung', 'Retur ke pusat'];
+    var opts = reasonOpts(dapur);
+    var empty = S.items.every(function (it) { return it.g < EPS && it.d < EPS; });
     return head('Tinjau hasil hitung ' + (dapur ? 'dapur' : 'gudang'), dapur ? 'Bandingkan hitungan fisik dengan catatan harian. Selisih sampai ' + fmtN(S.tolerance) + ' unit dianggap wajar, di atas itu wajib diberi alasan.' : 'Setiap selisih karton wajib diberi alasan. Persetujuan membuat baris penyesuaian, bukan menimpa data.') +
+      (empty ? '<div class="note warn"><b>Stok sistem masih 0 untuk semua barang.</b> Saldo awal belum diproses di Sheet. Bila disetujui, hitungan ini menjadi stok awal dengan harga acuan Master_Bahan (barang tanpa harga acuan bernilai Rp 0). Sebaiknya akunting mengisi tab Saldo_Awal lebih dulu.</div>' : '') +
+      (miss > 1 ? '<div class="so"><label for="reasonall">Isi alasan untuk ' + miss + ' barang yang belum diberi alasan</label><select id="reasonall" data-ns="reasonall"><option value="">Pilih satu alasan untuk semua</option>' + opts.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></div>' : '') +
       '<table class="rev"><thead><tr><th>Barang</th><th>Sistem</th><th>Hitung</th><th>Selisih</th></tr></thead><tbody>' + Ls.map(function (l) {
         var k = loc + ':' + l.sku, d = l.diff / l.size, txt = l.kind === 'Cocok' ? '0' : (d > 0 ? '+' : '') + fmtN(d);
         return '<tr><td>' + esc(l.it.name) + '<br><small>' + (dapur ? esc(l.it.unit) : 'CTN') + '</small></td><td>' + fmtN(l.sys / l.size) + '</td><td>' + fmtN(l.cnt / l.size) + '</td><td class="' + (l.kind === 'Selisih' ? 'flag' : '') + '">' + txt + (l.kind === 'Wajar' ? '<br><small>wajar</small>' : '') + '</td></tr>' +
@@ -372,14 +396,33 @@
     return Object.keys(ui.v[ns]).filter(function (k) { return ui.v[ns][k] > 0; }).map(function (k) { var o = { sku: Number(k) }; o[field] = ui.v[ns][k]; return o; });
   }
 
+  function confirmReset() {
+    var n = countedIn(ui.opn.loc);
+    if (n < 3) return true;
+    try { return window.confirm('Hapus ' + n + ' hitungan ' + ui.opn.loc + '?'); } catch (e) { return true; }
+  }
+
   var actions = {
-    tab: function (b) { ui.tab = b.dataset.t; ui.q = ''; ui.cat = 'Semua'; ui.opn.review = false; render(); },
+    tab: function (b) {
+      var t = b.dataset.t, h = hist();
+      if (t === ui.tab && !ui.opn.review) return;
+      ui.tab = t; ui.q = ''; ui.cat = 'Semua'; ui.opn.review = false; saveDraft();
+      try {
+        if (h && h.d) { if (t === 'stok') history.go(-h.d); else if (h.r) history.back(); }
+        else if (t !== 'stok') pushH({ d: 1 });
+      } catch (e) { /* abaikan */ }
+      render();
+    },
     cat: function (b) { ui.cat = b.dataset.c; renderPhone(); },
     step: function (b) { var ns = b.dataset.ns, k = b.dataset.key; setVal(ns, k, clamp(getVal(ns, k), Number(b.dataset.d), b.dataset.max)); syncRow(ns, k); syncBar(); },
     clearcart: function () { ui.v.cart = {}; saveDraft(); renderPhone(); },
     clearterima: function () { ui.v.terima = {}; saveDraft(); renderPhone(); },
     clearpakai: function () { ui.v.pakai = {}; saveDraft(); renderPhone(); },
-    clearcount: function () { Object.keys(ui.v.count).filter(function (k) { return k.indexOf(ui.opn.loc + ':') === 0; }).forEach(function (k) { delete ui.v.count[k]; }); renderPhone(); },
+    clearcount: function () {
+      if (!confirmReset()) return;
+      Object.keys(ui.v.count).filter(function (k) { return k.indexOf(ui.opn.loc + ':') === 0; }).forEach(function (k) { delete ui.v.count[k]; });
+      ui.opn.reasons = {}; saveDraft(); renderPhone();
+    },
     send: function () {
       if (ui.sending || !needStaff()) return; ui.sending = true; syncBar();
       submit('keluar', { lines: lines('cart', 'ctn') }, 'Out gudang').then(function (r) { afterSend(r, function () { ui.v.cart = {}; }); });
@@ -394,28 +437,32 @@
       if (ui.sending || !needStaff()) return; ui.sending = true; syncBar();
       submit('pakai', { lines: lines('pakai', 'qty') }, 'Pakai harian').then(function (r) { afterSend(r, function () { ui.v.pakai = {}; }); });
     },
-    oloc: function (b) { ui.opn.loc = b.dataset.l; ui.opn.reasons = {}; renderPhone(); },
+    oloc: function (b) { if (ui.opn.loc === b.dataset.l) return; ui.opn.loc = b.dataset.l; ui.opn.reasons = {}; saveDraft(); renderPhone(); },
     review: function () {
-      if (ui.sending) return; ui.sending = true; syncBar();
+      if (ui.sending) return; ui.sending = true; ui.busy = 'Memuat stok\u2026'; syncBar();
       call('GET', { action: 'state', k: key() }).then(function (res) {
-        ui.sending = false;
-        if (res.ok) { applyState(res.state); ui.opn.review = true; ui.opn.sid = ui.opn.sid || C.newSid(); render(); }
+        ui.sending = false; ui.busy = '';
+        if (res.ok) {
+          applyState(res.state); ui.opn.review = true; ui.opn.sid = ui.opn.sid || C.newSid(); saveDraft();
+          var h = hist(); pushH({ d: (h && h.d ? h.d : 0) + 1, r: 1 }); render(); $('#screen').scrollTop = 0;
+        } else if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = ''; LS.del('key'); render(); }
         else { toast(res.msg || 'Gagal memuat stok terbaru.', true); renderPhone(); }
-      }, function () { ui.sending = false; setConn(false); toast('Opname perlu sambungan internet untuk membandingkan dengan stok terbaru.', true); renderPhone(); });
+      }, function () { ui.sending = false; ui.busy = ''; setConn(false); toast('Opname perlu sambungan internet untuk membandingkan dengan stok terbaru. Hitungan tetap tersimpan di HP.', true); renderPhone(); });
     },
-    back: function () { ui.opn.review = false; renderPhone(); },
+    back: function () { var h = hist(); ui.opn.review = false; if (h && h.r) history.back(); renderPhone(); },
     approve: function () {
       if (ui.sending || !needStaff()) return;
       if (!ui.acode.trim()) { toast('Masukkan kode kepala toko.', true); return; }
       var loc = ui.opn.loc, ls = opnLines().map(function (l) { return { sku: l.sku, count: l.cnt / l.size, reason: ui.opn.reasons[loc + ':' + l.sku] || '' }; });
-      ui.opn.sid = ui.opn.sid || C.newSid(); ui.sending = true; renderPhone();
+      ui.opn.sid = ui.opn.sid || C.newSid(); saveDraft(); ui.sending = true; renderPhone();
       submitDirect({ action: 'opname', staff: ui.staff, loc: loc, code: ui.acode.trim(), lines: ls }, ui.opn.sid).then(function (r) {
         ui.sending = false;
         if (r.status === 'ok') {
           Object.keys(ui.v.count).filter(function (k) { return k.indexOf(loc + ':') === 0; }).forEach(function (k) { delete ui.v.count[k]; });
-          ui.opn = { loc: loc, review: false, reasons: {}, sid: '' }; ui.acode = ''; toast(r.msg);
+          ui.opn = { loc: loc, review: false, reasons: {}, sid: '', last: { msg: r.msg, at: Date.now(), id: r.id } }; ui.acode = ''; toast(r.msg);
+          saveDraft(); var h = hist(); if (h && h.r) history.back(); $('#screen').scrollTop = 0;
         } else if (r.status === 'net') toast('Tidak ada sambungan. Opname belum tersimpan, coba lagi saat tersambung.', true);
-        else { toast(r.msg || 'Gagal menyimpan opname.', true); if (/kode/i.test(r.msg || '')) ui.acode = ''; if (!/kode/i.test(r.msg || '')) ui.opn.sid = ''; }
+        else { toast(r.msg || 'Gagal menyimpan opname.', true); if (/kode/i.test(r.msg || '')) ui.acode = ''; if (!/kode/i.test(r.msg || '')) ui.opn.sid = ''; saveDraft(); }
         render();
       });
     },
@@ -438,7 +485,11 @@
     var t = e.target;
     if (t.id === 'staff') { ui.staff = t.value; LS.set('staff', t.value); return; }
     var ns = t.dataset.ns, k = t.dataset.key; if (!ns || ns === 'acode') return;
-    if (ns === 'reason') { ui.opn.reasons[k] = t.value; renderPhone(); return; }
+    if (ns === 'reason') { ui.opn.reasons[k] = t.value; saveDraft(); renderPhone(); return; }
+    if (ns === 'reasonall') {
+      if (t.value) opnLines().forEach(function (l) { var rk = l.loc + ':' + l.sku; if (l.kind === 'Selisih' && !ui.opn.reasons[rk]) ui.opn.reasons[rk] = t.value; });
+      saveDraft(); renderPhone(); return;
+    }
     var v = C.parseQty(t.value);
     if (v !== undefined && (ns === 'cart' || ns === 'terima')) v = Math.round(v);
     var max = t.dataset.max; if (v !== undefined && max !== '' && max != null && !isNaN(Number(max))) v = Math.min(v, Number(max));
@@ -448,6 +499,12 @@
     if (document.visibilityState === 'visible' && CFG.API_URL && !ui.needKey) { if (queue.length) flushQueue(); if (Date.now() - savedAt > 60000) refresh({ silent: true }); }
   });
   window.addEventListener('online', function () { flushQueue(); });
+  window.addEventListener('popstate', function (e) {
+    var s = (e.state && e.state.stok) || {}, changed = false;
+    if (!s.r && ui.opn.review) { ui.opn.review = false; changed = true; }
+    if (!s.d && ui.tab !== 'stok') { ui.tab = 'stok'; ui.q = ''; ui.cat = 'Semua'; changed = true; }
+    if (changed) { saveDraft(); render(); }
+  });
   setInterval(function () { if (queue.length && !ui.needKey) flushQueue(); }, 15000);
 
   /* ------------------------------------------------------------ mulai */

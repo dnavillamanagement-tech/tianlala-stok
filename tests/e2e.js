@@ -211,6 +211,61 @@ const itemOf = (st, sku) => st.items.find(i => i.sku === sku);
     near(itemOf(stateOf(srv), MILK).g, itemOf(st0, MILK).g - 20000);
   });
 
+  console.log('Opname tahan dimuat ulang');
+  await test('hitungan opname tetap ada setelah halaman dimuat ulang (tombol kembali, tarik layar, tab ditutup browser)', async () => {
+    await tab(page, 'opname'); await page.click('[data-act=oloc][data-l=dapur]');
+    await setNum(page, 'count', 'dapur:' + MILK, 3);
+    await setNum(page, 'count', 'dapur:' + TEA, 2.5);
+    await page.reload(); await page.waitForSelector('#nav button');
+    assert.equal(await page.getAttribute('[data-act=tab][data-t=opname]', 'aria-current'), 'page', 'kembali ke menu Opname');
+    assert.equal(await page.inputValue('[data-row="count:dapur:' + MILK + '"] .stp input'), '3');
+    assert.equal(await page.inputValue('[data-row="count:dapur:' + TEA + '"] .stp input'), '2,5');
+    assert.match(await page.textContent('#screen'), /disimpan di HP ini sampai disetujui/);
+    assert.match(await page.textContent('[data-act=oloc][data-l=dapur]'), /Dapur \(2\)/);
+  });
+  await test('tombol kembali HP: Tinjau -> layar hitung -> Stok, hitungan tidak hilang', async () => {
+    await page.click('[data-act=review]'); await page.waitForSelector('.rev');
+    await page.goBack(); await page.waitForSelector('[data-row="count:dapur:' + MILK + '"]');
+    assert.equal(await page.inputValue('[data-row="count:dapur:' + MILK + '"] .stp input'), '3');
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector('[data-act=tab][data-t=stok]').getAttribute('aria-current') === 'page');
+    assert.ok(page.url().startsWith(srv.url), 'masih di aplikasi');
+    await tab(page, 'opname');
+    assert.equal(await page.inputValue('[data-row="count:dapur:' + MILK + '"] .stp input'), '3');
+  });
+  await test('Tinjau menampilkan tanda tunggu selama memuat stok', async () => {
+    srv.ctl.latency = 900;
+    await page.click('[data-act=review]');
+    assert.match(await page.textContent('.bar .btn.pri'), /Memuat stok/);
+    await page.waitForSelector('.rev'); srv.ctl.latency = 120;
+    await page.click('[data-act=back]'); await page.waitForSelector('[data-row="count:dapur:' + MILK + '"]');
+  });
+  await test('alasan bisa diisi sekaligus, hasil disetujui meninggalkan catatan tersimpan', async () => {
+    const st = stateOf(srv);
+    for (const sku of [MILK, TEA, CUP]) { const it = itemOf(st, sku); await setNum(page, 'count', 'dapur:' + sku, it.d / it.uBase + 5); }
+    await page.click('[data-act=review]'); await page.waitForSelector('#reasonall');
+    assert.match(await page.textContent('[data-act=approve]'), /3 alasan belum diisi/);
+    await page.selectOption('#reasonall', 'Salah hitung');
+    assert.equal(await page.isDisabled('[data-act=approve]'), false);
+    assert.deepEqual(await page.$$eval('select[data-ns=reason]', xs => xs.map(x => x.value)), ['Salah hitung', 'Salah hitung', 'Salah hitung']);
+    await page.fill('#acode', '424242'); await page.click('[data-act=approve]');
+    await page.waitForFunction(() => /Opname dapur disetujui/.test(document.querySelector('#toast').textContent));
+    assert.match(await page.textContent('.note.ok'), /Opname dapur disetujui.*Tersimpan di Sheet pukul \d\d:\d\d \(OPN-\d{4}\)/);
+    assert.equal(await page.$$eval('#screen .stp input', xs => xs.filter(x => x.value !== '').length), 0, 'hitungan dikosongkan setelah tersimpan');
+    await page.reload(); await page.waitForSelector('#nav button');
+    assert.equal(await page.$$eval('#screen .stp input', xs => xs.filter(x => x.value !== '').length), 0, 'tidak muncul lagi setelah dimuat ulang');
+    assert.equal(srv.env.rows('Opname').filter(r => r[13] === 'Salah hitung').length, 3);
+  });
+  await test('stok sistem 0 semua (saldo awal belum diproses) memunculkan peringatan di Tinjau', async () => {
+    const srv0 = await start({ noSeed: true, latency: 30 });
+    const o = await openApp(browser, srv0);
+    await o.page.selectOption('#staff', 'Kepala toko'); await o.page.click('[data-act=tab][data-t=opname]');
+    await setNum(o.page, 'count', 'dapur:' + MILK, 4);
+    await o.page.click('[data-act=review]'); await o.page.waitForSelector('.rev');
+    assert.match(await o.page.textContent('#screen'), /Stok sistem masih 0 untuk semua barang/);
+    await o.ctx.close(); srv0.close();
+  });
+
   console.log('Konsistensi akhir');
   await test('nilai layer = jumlah efek ledger setelah seluruh alur', async () => {
     near(srv.env.layerValue(), srv.env.ledgerEfek());
