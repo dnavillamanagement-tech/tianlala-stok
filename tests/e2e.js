@@ -256,6 +256,31 @@ const itemOf = (st, sku) => st.items.find(i => i.sku === sku);
     assert.equal(await page.$$eval('#screen .stp input', xs => xs.filter(x => x.value !== '').length), 0, 'tidak muncul lagi setelah dimuat ulang');
     assert.equal(srv.env.rows('Opname').filter(r => r[13] === 'Salah hitung').length, 3);
   });
+  await test('opname ditolak server: pesan merah menetap di layar, hitungan tetap ada', async () => {
+    await tab(page, 'opname'); await page.click('[data-act=oloc][data-l=dapur]');
+    const st = stateOf(srv), it = itemOf(st, MILK);
+    await setNum(page, 'count', 'dapur:' + MILK, it.d / it.uBase + 4);
+    await page.click('[data-act=review]'); await page.waitForSelector('.rev');
+    await page.selectOption('select[data-ns=reason]', 'Lupa dicatat');
+    await page.fill('#acode', '111111'); await page.click('[data-act=approve]');
+    await page.waitForSelector('.note.bad');
+    assert.match(await page.textContent('.note.bad'), /Opname belum tersimpan\. Kode kepala toko salah/);
+    await page.waitForTimeout(6000);
+    assert.ok(await page.isVisible('.note.bad'), 'pesan masih tampil setelah toast hilang');
+    await page.click('[data-act=back]');
+    assert.ok(await page.isVisible('.note.bad'), 'pesan juga tampil di layar hitung');
+    assert.ok(Number((await page.inputValue('[data-row="count:dapur:' + MILK + '"] .stp input')).replace(',', '.')) > 0);
+    await page.click('[data-act=review]'); await page.waitForSelector('.rev');
+    assert.equal(await page.$('.note.bad'), null, 'pesan hilang setelah Tinjau berhasil');
+    await page.click('[data-act=back]'); await page.click('[data-act=clearcount]');
+  });
+  await test('hitungan gudang dibulatkan ke karton utuh di HP', async () => {
+    await page.click('[data-act=oloc][data-l=gudang]');
+    await setNum(page, 'count', 'gudang:' + MILK, '1,5');
+    assert.equal(await page.inputValue('[data-row="count:gudang:' + MILK + '"] .stp input'), '1');
+    assert.match(await toast(page), /karton utuh/);
+    await page.click('[data-act=clearcount]'); await page.click('[data-act=oloc][data-l=dapur]');
+  });
   await test('stok sistem 0 semua (saldo awal belum diproses) memunculkan peringatan di Tinjau', async () => {
     const srv0 = await start({ noSeed: true, latency: 30 });
     const o = await openApp(browser, srv0);

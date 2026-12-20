@@ -267,4 +267,31 @@ test('cek konsistensi melaporkan cocok', () => {
   assert.match(e2.alerts[e2.alerts.length - 1].m, /Semua cocok/);
 });
 
+console.log('Log_API');
+test('setiap kiriman tercatat di Log_API: yang berhasil, yang ditolak, dan error server', () => {
+  const e3 = createEnv({ items }); e3.setConfig('APP_KEY', 'tim123');
+  e3.sheets.Saldo_Awal.data[1][2] = 1; e3.sheets.Saldo_Awal.data[1][4] = 1500000; e3.sandbox.prosesSaldoAwal();
+  e3.call({ action: 'state', key: 'tim123' });
+  e3.call({ action: 'opname', key: 'tim123', sid: sid(), staff: 'Kepala toko', loc: 'gudang', code: '999999', lines: [{ sku: MILK, count: 1 }] });
+  e3.call({ action: 'opname', key: 'tim123', sid: sid(), staff: 'Kepala toko', loc: 'gudang', code: '424242', lines: [{ sku: MILK, count: 1.5, reason: 'Salah hitung' }] });
+  e3.call({ action: 'opname', key: 'tim123', sid: sid(), staff: 'Kepala toko', loc: 'gudang', code: '424242', lines: [{ sku: MILK, count: 1 }] });
+  e3.call({ action: 'pakai', key: 'salah', sid: sid(), staff: 'Made', lines: [{ sku: MILK, qty: 1 }] });
+  const orig = e3.sandbox.opPakai_; e3.sandbox.opPakai_ = () => { throw new Error('uji error'); };
+  const er = e3.call({ action: 'pakai', key: 'tim123', sid: sid(), staff: 'Made', lines: [{ sku: MILK, qty: 1 }] });
+  e3.sandbox.opPakai_ = orig;
+  assert.equal(er.ok, false); assert.match(er.msg, /Terjadi kesalahan di server: uji error/); assert.ok(!('_err' in er), 'detail error tidak dikirim ke HP');
+  const log = e3.sheets.Log_API.data.filter((r, i) => i > 0 && r[0] !== '');
+  assert.equal(log.length, 5, 'state tidak dicatat, 5 kiriman dicatat');
+  assert.deepEqual(log.map(r => r[5]), ['DITOLAK (CODE)', 'DITOLAK', 'OK', 'DITOLAK (KEY)', 'DITOLAK (ERR)']);
+  assert.match(log[1][6], /karton utuh/); assert.match(log[2][6], /Opname gudang disetujui/); assert.equal(log[2][4], 1);
+  assert.match(String(log[4][9]), /uji error/);
+  const all = JSON.stringify(e3.sheets.Log_API.data);
+  ['424242', '999999', 'tim123', '"salah"'].forEach(w => assert.ok(!all.includes(w), 'kode tercatat: ' + w));
+});
+test('isi Log_API tidak bisa disisipi rumus', () => {
+  const e4 = createEnv({ items });
+  e4.call({ action: 'pakai', sid: sid(), staff: '=IMPORTXML("http://x";"//a")', lines: [{ sku: MILK, qty: 1 }] });
+  const row = e4.sheets.Log_API.data[1]; assert.equal(row[2].charAt(0), "'");
+});
+
 console.log('\n' + passed + ' pengujian lulus' + (process.exitCode ? ', ADA YANG GAGAL' : ' (SEMUA OK)'));

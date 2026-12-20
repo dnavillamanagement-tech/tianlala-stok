@@ -80,6 +80,7 @@ button{cursor:pointer}
 .note b{color:var(--ink)}
 .note.ok{background:var(--ok-soft);border-color:transparent;color:var(--ok)}.note.ok b{color:inherit}
 .note.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}.note.warn b{color:inherit}
+.note.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}.note.bad b{color:inherit}
 .toast{position:absolute;left:12px;right:12px;top:68px;background:#17202A;color:#fff;border-radius:12px;padding:11px 13px;font-weight:600;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:5;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
 .toast.show{opacity:1;transform:none}.toast.err{background:var(--bad);color:#fff}
 .gate{text-align:center;padding:34px 8px}.gate h2{font-size:20px;margin:0 0 6px}.gate p{color:var(--muted);margin:0 0 12px}

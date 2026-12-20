@@ -13,6 +13,13 @@ class MockSheet {
   getName() { return this.name; }
   getMaxRows() { return this.data.length; }
   getLastRow() { let l = 0; this.data.forEach((r, i) => { if (r.some(c => c !== '')) l = i + 1; }); return l; }
+  appendRow(vals) {
+    if (vals.length > this.maxCols) { this.maxCols = vals.length; this.data.forEach(r => { while (r.length < this.maxCols) r.push(''); }); }
+    const at = this.getLastRow(); if (at >= this.data.length) this.data.push(Array(this.maxCols).fill(''));
+    vals.forEach((v, j) => { this.data[at][j] = v === null || v === undefined ? '' : v; });
+  }
+  setFrozenRows() {}
+  deleteRows(pos, n) { this.data.splice(pos - 1, n); }
   insertRowsAfter(pos, n) { for (let i = 0; i < n; i++) this.data.splice(pos + i, 0, Array(this.maxCols).fill('')); }
   getRange(r, c, nr = 1, nc = 1) {
     const sh = this;
@@ -62,6 +69,7 @@ function createEnv(opts = {}) {
   const cache = {};
   const ss = {
     getSheetByName: n => sheets[n] || null,
+    insertSheet: n => { sheets[n] = new MockSheet(n, Array(26).fill(''), 1000); return sheets[n]; },
     getSpreadsheetTimeZone: () => 'Asia/Makassar'
   };
   const sandbox = {

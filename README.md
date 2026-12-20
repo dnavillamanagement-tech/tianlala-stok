@@ -99,6 +99,14 @@ Dua aplikasi dari akun GitHub yang sama boleh dibuka di satu HP: pilihan nama, d
 
 Perbaikan kode di satu repositori tidak otomatis sampai ke salinannya. Terapkan di setiap salinan (untuk `Code.gs`, tempel ulang lalu buat versi deployment baru).
 
+## Melacak kiriman yang gagal
+
+Setiap kiriman dari aplikasi (Terima, Out gudang, Pakai, Opname) dicatat server di tab **Log_API**: waktu, staf, jumlah baris, hasil (OK atau DITOLAK), pesan yang muncul di HP, dan detail error bila server gagal. Kode tim dan kode kepala toko tidak pernah dicatat. Bila staf melapor "data tidak masuk", lihat tab ini dulu:
+
+- **Tidak ada baris pada jam itu**: kiriman tidak sampai ke server (sinyal, atau belum menekan Setujui/Simpan).
+- **DITOLAK**: kolom "Pesan ke aplikasi" menjelaskan alasannya (kode salah, karton tidak utuh, dan sebagainya).
+- **DITOLAK (ERR)**: error di server, kolom terakhir berisi detail untuk perbaikan.
+
 ## Aturan yang perlu diingat
 
 - Jangan menghapus atau mengubah baris di `Pergerakan`, `Layer_FIFO`, `Penerimaan`, `Opname`. Koreksi dilakukan lewat opname.

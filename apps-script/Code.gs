@@ -19,6 +19,8 @@ var DEDUP_ROWS = 1000;
 var MAX_LINES = 80;
 var CODE_FAIL_MAX = 8;
 var CODE_FAIL_TTL = 600;
+var LOG_TAB = 'Log_API';
+var LOG_MAX = 3000;
 
 /* ---------------------------------------------------------------- menu */
 
@@ -33,27 +35,61 @@ function onOpen() {
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  return respond_({ action: p.action || 'ping', key: p.k || '' });
+  var res = handle_({ action: p.action || 'ping', key: p.k || '' });
+  delete res._err;
+  return out_(res);
 }
 
+/* Setiap kiriman dari aplikasi (terima, out gudang, pakai, opname) dicatat di tab Log_API beserta hasilnya,
+ * termasuk yang ditolak atau error. Kode tim dan kode kepala toko tidak pernah dicatat. */
 function doPost(e) {
-  var req = {};
+  var t0 = Date.now(), req = {}, res;
   try {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
   } catch (err) {
-    return out_({ ok: false, code: 'BAD', msg: 'Permintaan tidak terbaca.' });
+    res = { ok: false, code: 'BAD', msg: 'Permintaan tidak terbaca.' };
+    logApi_({ action: '?' }, res, t0);
+    return out_(res);
   }
-  return respond_(req);
+  res = handle_(req);
+  logApi_(req, res, t0);
+  delete res._err;
+  return out_(res);
+}
+
+function handle_(req) {
+  try {
+    return route_(req);
+  } catch (err) {
+    return { ok: false, code: 'ERR', msg: 'Terjadi kesalahan di server: ' + (err && err.message ? err.message : err),
+             _err: String(err && err.stack ? err.stack : err).slice(0, 1500) };
+  }
 }
 
 function respond_(req) {
-  var res;
-  try {
-    res = route_(req);
-  } catch (err) {
-    res = { ok: false, code: 'ERR', msg: 'Terjadi kesalahan di server: ' + (err && err.message ? err.message : err) };
-  }
+  var res = handle_(req);
+  delete res._err;
   return out_(res);
+}
+
+function logApi_(req, res, t0) {
+  try {
+    if (!req || req.action === 'state' || req.action === 'ping') return;
+    var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName(LOG_TAB);
+    if (!sh) {
+      sh = ss.insertSheet(LOG_TAB);
+      sh.getRange(1, 1, 1, 10).setValues([['Waktu', 'Aksi', 'Staf', 'Lokasi / No. SO', 'Jumlah baris', 'Hasil', 'Pesan ke aplikasi', 'Durasi (detik)', 'ID kirim', 'Detail error (untuk perbaikan)']]);
+      sh.setFrozenRows(1);
+    }
+    var hasil = res.ok ? (res.duplicate ? 'OK (sudah pernah tersimpan)' : 'OK') : 'DITOLAK' + (res.code ? ' (' + res.code + ')' : '');
+    sh.appendRow([new Date(), safe_(req.action), safe_(req.staff), safe_(req.loc || req.so), Array.isArray(req.lines) ? req.lines.length : '',
+      hasil, safe_(res.msg), Math.round((Date.now() - t0) / 100) / 10, safe_(req.sid), safe_(res._err)]);
+    if (sh.getLastRow() > LOG_MAX + 500) sh.deleteRows(2, 500);
+  } catch (e) { /* pencatatan tidak boleh menggagalkan kiriman */ }
+}
+function safe_(v) {
+  var s = String(v == null ? '' : v).slice(0, 1500);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
 function out_(obj) {

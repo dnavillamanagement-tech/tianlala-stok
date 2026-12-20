@@ -39,7 +39,7 @@
 
   function call(method, payload, ms) {
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 30000);
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms || (method === 'POST' ? 60000 : 30000));
     var opts = { redirect: 'follow' };
     if (ctl) opts.signal = ctl.signal;
     var url = CFG.API_URL;
@@ -301,7 +301,7 @@
       var o = ui.opn; if (o.review) return reviewScreen();
       var g = o.loc === 'gudang';
       return head('Opname Minggu', g ? 'Hitung karton utuh di gudang.' : 'Hitung sisa unit di dapur, termasuk kantong yang masih terbuka (boleh 0,5). Selisih sampai ' + fmtN(S.tolerance) + ' unit per barang dianggap wajar.') +
-        (o.last ? '<div class="note ok"><b>' + esc(o.last.msg) + '</b> Tersimpan di Sheet pukul ' + clock(o.last.at) + ' (' + esc(o.last.id || '') + ').</div>' : '') +
+        errNote() + (o.last ? '<div class="note ok"><b>' + esc(o.last.msg) + '</b> Tersimpan di Sheet pukul ' + clock(o.last.at) + ' (' + esc(o.last.id || '') + ').</div>' : '') +
         '<div class="chips" style="padding:0 0 8px">' + ['dapur', 'gudang'].map(function (l) { var n = countedIn(l); return '<button class="chip" data-act="oloc" data-l="' + l + '" aria-pressed="' + (o.loc === l) + '">' + (l === 'dapur' ? 'Dapur' : 'Gudang') + (n ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>' +
         (countedIn(o.loc) ? '<div class="note">Hitungan disimpan di HP ini sampai disetujui, jadi aman bila aplikasi tertutup atau HP dipakai untuk aplikasi lain.</div>' : '') +
         finder() + filtered().map(function (it) { return rowHTML('count', it, g ? 'Hitung dalam CTN' : 'Hitung dalam ' + esc(it.unit), g ? 1 : 0.5, '', o.loc + ':' + it.sku); }).join('') +
@@ -317,6 +317,10 @@
     });
   }
 
+  function errNote() {
+    return ui.opn.err ? '<div class="note bad" role="alert"><b>Opname belum tersimpan.</b> ' + esc(ui.opn.err) + '</div>' : '';
+  }
+
   function reasonOpts(dapur) {
     return dapur ? ['Lupa dicatat', 'Salah hitung', 'Salah catat pakai', 'Hilang / tidak diketahui'] : ['Salah catat saat keluar', 'Hilang / tidak diketahui', 'Salah hitung', 'Retur ke pusat'];
   }
@@ -329,7 +333,7 @@
     var opts = reasonOpts(dapur);
     var empty = S.items.every(function (it) { return it.g < EPS && it.d < EPS; });
     return head('Tinjau hasil hitung ' + (dapur ? 'dapur' : 'gudang'), dapur ? 'Bandingkan hitungan fisik dengan catatan harian. Selisih sampai ' + fmtN(S.tolerance) + ' unit dianggap wajar, di atas itu wajib diberi alasan.' : 'Setiap selisih karton wajib diberi alasan. Persetujuan membuat baris penyesuaian, bukan menimpa data.') +
-      (empty ? '<div class="note warn"><b>Stok sistem masih 0 untuk semua barang.</b> Saldo awal belum diproses di Sheet. Bila disetujui, hitungan ini menjadi stok awal dengan harga acuan Master_Bahan (barang tanpa harga acuan bernilai Rp 0). Sebaiknya akunting mengisi tab Saldo_Awal lebih dulu.</div>' : '') +
+      errNote() + (empty ? '<div class="note warn"><b>Stok sistem masih 0 untuk semua barang.</b> Saldo awal belum diproses di Sheet. Bila disetujui, hitungan ini menjadi stok awal dengan harga acuan Master_Bahan (barang tanpa harga acuan bernilai Rp 0). Sebaiknya akunting mengisi tab Saldo_Awal lebih dulu.</div>' : '') +
       (miss > 1 ? '<div class="so"><label for="reasonall">Isi alasan untuk ' + miss + ' barang yang belum diberi alasan</label><select id="reasonall" data-ns="reasonall"><option value="">Pilih satu alasan untuk semua</option>' + opts.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></div>' : '') +
       '<table class="rev"><thead><tr><th>Barang</th><th>Sistem</th><th>Hitung</th><th>Selisih</th></tr></thead><tbody>' + Ls.map(function (l) {
         var k = loc + ':' + l.sku, d = l.diff / l.size, txt = l.kind === 'Cocok' ? '0' : (d > 0 ? '+' : '') + fmtN(d);
@@ -443,26 +447,26 @@
       call('GET', { action: 'state', k: key() }).then(function (res) {
         ui.sending = false; ui.busy = '';
         if (res.ok) {
-          applyState(res.state); ui.opn.review = true; ui.opn.sid = ui.opn.sid || C.newSid(); saveDraft();
+          ui.opn.err = ''; applyState(res.state); ui.opn.review = true; ui.opn.sid = ui.opn.sid || C.newSid(); saveDraft();
           var h = hist(); pushH({ d: (h && h.d ? h.d : 0) + 1, r: 1 }); render(); $('#screen').scrollTop = 0;
         } else if (res.code === 'KEY') { ui.needKey = true; ui.keyErr = ''; LS.del('key'); render(); }
-        else { toast(res.msg || 'Gagal memuat stok terbaru.', true); renderPhone(); }
-      }, function () { ui.sending = false; ui.busy = ''; setConn(false); toast('Opname perlu sambungan internet untuk membandingkan dengan stok terbaru. Hitungan tetap tersimpan di HP.', true); renderPhone(); });
+        else { ui.opn.err = res.msg || 'Gagal memuat stok terbaru.'; toast(ui.opn.err, true); renderPhone(); }
+      }, function () { ui.sending = false; ui.busy = ''; setConn(false); ui.opn.err = 'Stok terbaru belum bisa dimuat (tidak ada sambungan). Hitungan tetap tersimpan di HP, tekan Tinjau lagi.'; toast(ui.opn.err, true); renderPhone(); });
     },
     back: function () { var h = hist(); ui.opn.review = false; if (h && h.r) history.back(); renderPhone(); },
     approve: function () {
       if (ui.sending || !needStaff()) return;
       if (!ui.acode.trim()) { toast('Masukkan kode kepala toko.', true); return; }
       var loc = ui.opn.loc, ls = opnLines().map(function (l) { return { sku: l.sku, count: l.cnt / l.size, reason: ui.opn.reasons[loc + ':' + l.sku] || '' }; });
-      ui.opn.sid = ui.opn.sid || C.newSid(); saveDraft(); ui.sending = true; renderPhone();
+      ui.opn.sid = ui.opn.sid || C.newSid(); ui.opn.err = ''; saveDraft(); ui.sending = true; renderPhone();
       submitDirect({ action: 'opname', staff: ui.staff, loc: loc, code: ui.acode.trim(), lines: ls }, ui.opn.sid).then(function (r) {
         ui.sending = false;
         if (r.status === 'ok') {
           Object.keys(ui.v.count).filter(function (k) { return k.indexOf(loc + ':') === 0; }).forEach(function (k) { delete ui.v.count[k]; });
           ui.opn = { loc: loc, review: false, reasons: {}, sid: '', last: { msg: r.msg, at: Date.now(), id: r.id } }; ui.acode = ''; toast(r.msg);
           saveDraft(); var h = hist(); if (h && h.r) history.back(); $('#screen').scrollTop = 0;
-        } else if (r.status === 'net') toast('Tidak ada sambungan. Opname belum tersimpan, coba lagi saat tersambung.', true);
-        else { toast(r.msg || 'Gagal menyimpan opname.', true); if (/kode/i.test(r.msg || '')) ui.acode = ''; if (!/kode/i.test(r.msg || '')) ui.opn.sid = ''; saveDraft(); }
+        } else if (r.status === 'net') { ui.opn.err = 'Tidak ada sambungan atau server terlalu lama menjawab. Hitungan tetap tersimpan di HP, tekan Setujui lagi saat sinyal bagus.'; toast(ui.opn.err, true); }
+        else { ui.opn.err = r.msg || 'Gagal menyimpan opname.'; toast(ui.opn.err, true); if (/kode/i.test(r.msg || '')) ui.acode = ''; if (!/kode/i.test(r.msg || '')) ui.opn.sid = ''; saveDraft(); }
         render();
       });
     },
@@ -492,6 +496,9 @@
     }
     var v = C.parseQty(t.value);
     if (v !== undefined && (ns === 'cart' || ns === 'terima')) v = Math.round(v);
+    if (v !== undefined && ns === 'count' && String(k).indexOf('gudang:') === 0 && Math.abs(v - Math.round(v)) > 1e-9) {
+      v = Math.floor(v); toast('Gudang dihitung per karton utuh. Karton yang sudah dibuka dihitung di Dapur.', true);
+    }
     var max = t.dataset.max; if (v !== undefined && max !== '' && max != null && !isNaN(Number(max))) v = Math.min(v, Number(max));
     setVal(ns, k, v); syncRow(ns, k); syncBar();
   });
