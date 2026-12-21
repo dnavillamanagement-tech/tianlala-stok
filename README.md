@@ -93,7 +93,7 @@ Kodenya tidak berisi apa pun yang khusus Tianlala. Nama outlet, daftar barang, s
 **Repositori**
 1. Di repositori ini: **Settings → centang "Template repository"**. Fork tidak bisa dipakai karena repositori tujuan berada di akun yang sama.
 2. Tombol hijau **Use this template → Create a new repository** (nama misalnya `mixue-stok`, Public).
-3. Di repositori baru, edit `js/config.js` (isi `API_URL` yang baru), ubah nama di `index.html` (`<title>`), `manifest.webmanifest` (`name`, `short_name`), dan ikon `icon.svg` (warna berbeda agar mudah dibedakan di layar utama HP). Aktifkan Pages seperti biasa.
+3. Di repositori baru, edit `js/config.js` (isi `API_URL` yang baru), ubah nama di `index.html` (`<title>`), `manifest.webmanifest` (`name`, `short_name`), logo dan ikon (`logo-mark.png` di pojok aplikasi, `favicon.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`), serta warna merek di bagian atas `css/app.css` (`--brand`, `--accent`). Aktifkan Pages seperti biasa.
 
 Dua aplikasi dari akun GitHub yang sama boleh dibuka di satu HP: pilihan nama, draf, dan antrean kiriman disimpan terpisah per `API_URL`, jadi tidak saling menimpa dan data satu outlet tidak mungkin terkirim ke Sheet outlet lain.
 

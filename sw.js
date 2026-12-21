@@ -2,8 +2,8 @@
  * Strategi: jaringan dulu, cadangan dari simpanan. Jadi pembaruan kode selalu terambil bila ada sinyal.
  * Permintaan ke API Apps Script (beda origin) tidak disentuh sama sekali. */
 const PREFIX = 'stok-cangkang-';
-const CACHE = PREFIX + 'v1:' + self.registration.scope; // per aplikasi, supaya dua outlet di satu akun GitHub Pages tidak saling menghapus
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/config.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
+const CACHE = PREFIX + 'v2:' + self.registration.scope; // per aplikasi, supaya dua outlet di satu akun GitHub Pages tidak saling menghapus
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/config.js', 'js/app.js', 'manifest.webmanifest', 'favicon.png', 'logo-mark.png', 'icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
